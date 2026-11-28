@@ -864,6 +864,8 @@
     .filter(([k]) => k.startsWith('r_') && reanimGroup[k] === 'plant' && !isShoot(k));
   const allShootKeys = Object.entries(IMG_SRC)
     .filter(([k]) => k.startsWith('r_') && reanimGroup[k] === 'plant' && isShoot(k));
+  const plantBlobCount = () => allPlantKeys.reduce((n, [, v]) =>
+    n + (packUrls.has(v.replace(/^(\.\/)?/, '')) ? 1 : 0), 0);
   // 植物包与首屏包并行下载，别串行白等
   const plantPackEarly = Promise.race([
     packReanimGroup(REANIM_PLANT_URLS, 'plant', 99, plantProg, (k) => !isShoot(k)), sleep(30000).then(() => null),
@@ -884,14 +886,17 @@
     Object.entries(IMG_SRC).filter(([k]) => !k.startsWith('z_') && !k.startsWith('r_') && !UI_KEYS.has(k)).forEach(([k, v]) => enqueue(k, v));
   });
 
-  // 植物图集：拿到包就解码；30 秒还没拿到就降级（清空队列，进入后低并发补图）
-  const plantPack = await plantPackEarly;
+  // 植物图集：正常网络几秒就到位；超过 30 秒就直接放行进游戏，
+  // 但原请求不中断（避免重下浪费），一落地就一次性补进图库。
+  const plantPack = await Promise.race([plantPackEarly, sleep(30000).then(() => null)]);
   if (plantPack) {
     await Promise.race([Promise.all(plantPack.map(([k, v]) => enqueue(k, v))), sleep(25000)]);
   } else {
-    jobs.length = 0;
-    window.__pvzPlantPending = allPlantKeys;
-    console.warn('[pvz] 植物包超时，改为进入后低并发补图');
+    console.warn('[pvz] 植物包 30 秒未落地，先放行，随后自动补图');
+    plantPackEarly.then((keys) => {
+      const batch = plantBlobCount() > 20 ? keys : allPlantKeys;
+      return Promise.all(batch.map(([k, v]) => enqueue(k, v)));
+    }).catch(() => {});
   }
 
   const packZombie = async () => {
@@ -902,10 +907,6 @@
   };
   // 首屏可交互（body.ready）之后才补图、拉僵尸、拉音效
   const afterReady = () => setTimeout(async () => {
-    if (window.__pvzPlantPending) {
-      await slowLoad(window.__pvzPlantPending, 2);
-      window.__pvzPlantPending = null;
-    }
     // 射击帧只落后几分钟内的第一枪，优先补
     packReanimGroup(REANIM_PSHOOT_URLS, 'plant', 2, null, isShoot)
       .then((keys) => Promise.all(keys.map(([k, v]) => enqueue(k, v)))).catch(() => {});

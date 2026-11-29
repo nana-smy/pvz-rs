@@ -623,7 +623,7 @@ pub fn init() {
                     imgs[i] = get_img(&obj, art.key());
                 }
                 for (i, k) in Z_KEYS.iter().enumerate() {
-                    zs[i] = get_img(&obj, k);
+                    zs[i] = get_img(&obj, &format!("z_{}", k));
                 }
                 for (i, k) in BG_KEYS.iter().enumerate() {
                     bgs[i] = get_img(&obj, k);
@@ -750,24 +750,40 @@ pub fn projectile(kind: u8) -> Option<HtmlImageElement> {    let idx = (kind as 
     got
 }
 
-pub fn zombie(kind: u8, frame: u8) -> Option<HtmlImageElement> {
-    let idx = kind as usize * 16 + (frame as usize & 15);
+fn zombie_frame(idx: usize) -> Option<HtmlImageElement> {
     if idx >= Z_KEYS.len() {
         return None;
     }
-    let cached = ZOMBIES.with(|m| m.borrow().get(idx).cloned().flatten());
-    if cached.is_some() {
-        return cached;
+    if let Some(img) = ZOMBIES.with(|m| m.borrow().get(idx).cloned().flatten()) {
+        return Some(img);
     }
-    let got = live(&format!("z_{}", Z_KEYS[idx]));
-    if let Some(img) = &got {
+    if let Some(img) = live(&format!("z_{}", Z_KEYS[idx])) {
         ZOMBIES.with(|m| {
             if let Some(slot) = m.borrow_mut().get_mut(idx) {
                 *slot = Some(img.clone());
             }
         });
+        return Some(img);
     }
-    got
+    None
+}
+
+pub fn zombie(kind: u8, frame: u8) -> Option<HtmlImageElement> {
+    let base = kind as usize * 16;
+    if base + 15 >= Z_KEYS.len() {
+        return None;
+    }
+    let k = (kind as usize).min(crate::zframes::Z_WALK.len() - 1);
+    let walk = crate::zframes::Z_WALK[k];
+    // 目标帧优先；僵尸帧是低优先级异步加载，开局常常还没到位，这时用同类
+    // 任意一张已加载的好帧顶上（同画布、脚底都贴图底），绝不退回腿脚错位的
+    // reanim 图集，也不退回靴子断开的坏帧。
+    if walk.contains(&frame) {
+        if let Some(img) = zombie_frame(base + frame as usize) {
+            return Some(img);
+        }
+    }
+    walk.iter().find_map(|&f| zombie_frame(base + f as usize))
 }
 
 pub fn water() -> Option<HtmlImageElement> {

@@ -5,6 +5,7 @@ mod plant_anim;
 mod reanim;
 mod render;
 mod sfx;
+mod zframes;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

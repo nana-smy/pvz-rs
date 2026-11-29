@@ -1211,7 +1211,7 @@ fn draw_shovel_icon(p: &P, x: f32, y: f32, s: f32, rot: f32) {
 
 fn draw_zombie(p: &P, z: &Zombie, time: f32, h: f32) {
     let gy = row_ground(z.row, h) + 2.0;
-    p.ell(z.x, gy + 8.0, 26.0, 8.0, rgba(20, 40, 10, 0.22));
+    p.ell(z.x, gy + 3.0, 28.0, 7.0, rgba(20, 40, 10, 0.22));
     let target_h = match z.kind {
         ZombieKind::Gargantuar => 330.0,
         ZombieKind::Boss => 380.0,
@@ -1222,7 +1222,10 @@ fn draw_zombie(p: &P, z: &Zombie, time: f32, h: f32) {
         _ => 236.0,
     };
     // 原版逐帧整身图优先：脚底与身体在同一帧，贴合地面。
-    let frame = (((time * 12.0 + z.x * 0.045 + z.row as f32 * 1.3) as i32).rem_euclid(16)) as u8;
+    // 只用"身体连通"的帧：素材里部分帧靴子与腿断开，会看着悬空。
+    let walk_frames = crate::zframes::Z_WALK[(z.kind as usize).min(crate::zframes::Z_WALK.len() - 1)];
+    let phase = (time * 11.0 + z.x * 0.045 + z.row as f32 * 1.3) as i32;
+    let frame = walk_frames[(phase.rem_euclid(walk_frames.len() as i32)) as usize];
     if let Some(img) = assets::zombie(z.kind as u8, frame) {
         p.save();
         p.c.translate(z.x as f64, gy as f64);

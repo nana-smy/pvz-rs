@@ -1,6 +1,6 @@
 use crate::assets::{self, Art};
 use crate::defs::*;
-use crate::game::{Game, Mower, PKind, Particle, Plant, State, Sun, SunState, Zombie};
+use crate::game::{Game, Mower, PKind, Particle, Plant, State, Sun, SunState, Vase, Zombie};
 use std::f64::consts::PI;
 use std::f32::consts::TAU;
 use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
@@ -198,6 +198,10 @@ pub fn render(g: &Game, ctx: &CanvasRenderingContext2d) {
         draw_map(&p, g);
         return;
     }
+    if g.state == State::Minigames {
+        draw_minigames(&p, g);
+        return;
+    }
     if g.state == State::Choosing {
         draw_chooser(&p, g);
         return;
@@ -279,6 +283,13 @@ fn draw_scene(p: &P, g: &Game) {
     // 植物
     for pl in &g.plants {
         draw_plant(p, pl, g.time, g.cell_h());
+    }
+
+    // 花瓶破碎器的花瓶
+    for v in &g.vases {
+        if !v.broken {
+            draw_vase(p, v, g.cell_h(), g.time);
+        }
     }
 
     // 悬停格子
@@ -396,6 +407,18 @@ fn draw_scene(p: &P, g: &Game) {
     // 阳光
     for s in &g.suns {
         draw_sun(p, s, g.time);
+    }
+
+    // 坚果保龄球：压在僵尸上方
+    for b in &g.bowls {
+        let base = g.row_ground(b.row);
+        p.ell(b.x, base - 3.0, 50.0, 13.0, rgba(0, 0, 0, 0.3));
+        p.save();
+        p.c.translate(b.x as f64, (base - 44.0) as f64);
+        p.c.rotate((b.t * 7.5) as f64);
+        p.c.scale(1.6, 1.6);
+        draw_wallnut(p, 0.0, 44.0, g.time, 1.0);
+        p.restore();
     }
 
     if g.debug {
@@ -1646,44 +1669,79 @@ impl<'a> P<'a> {
 
 // ================= HUD =================
 
+fn mini_cfg_label(m: crate::defs::MiniKind) -> String {
+    match m {
+        crate::defs::MiniKind::Bowling => "坚果保龄球".to_string(),
+        crate::defs::MiniKind::Vase => "花瓶破碎器".to_string(),
+    }
+}
+
 fn draw_hud(p: &P, g: &Game) {
     // 顶栏
     p.rect(0.0, 0.0, W, HUD_H, rgba(26, 48, 18, 0.93));
     p.rect(0.0, HUD_H - 3.0, W, 3.0, rgba(233, 196, 106, 0.55));
     p.rect(0.0, 0.0, W, 4.0, rgba(0, 0, 0, 0.25));
 
-    // 阳光计数
-    p.rr(14.0, 12.0, 120.0, 76.0, 10.0, "#f6ecd3");
-    p.rr_s(14.0, 12.0, 120.0, 76.0, 10.0, 2.0, "#c8b184");
-    let pulse = 1.0 + g.sun_pop * 0.18;
-    p.save();
-    p.c.translate(50.0 as f64, 50.0 as f64);
-    p.c.scale(pulse as f64, pulse as f64);
-    p.circle(0.0, 0.0, 22.0, rgba(255, 210, 60, 0.18));
-    p.circle(0.0, 0.0, 17.0, "#ffcf3f");
-    p.circle(-4.0, -4.0, 5.0, "#fff3bf");
-    for i in 0..8 {
-        let a = i as f32 / 8.0 * TAU;
-        p.line(
-            &[(a.cos() * 18.0, a.sin() * 18.0), (a.cos() * 23.0, a.sin() * 23.0)],
-            2.5,
-            "#ffcf3f",
-        );
-    }
-    p.restore();
-    p.text(&format!("{}", g.sun), 122.0, 52.0, 26.0, "#4a3010", "right", true);
+    if let Some(m) = g.mini {
+        // 迷你游戏顶栏：不显示阳光与卡片，改为本模式的资源/进度
+        p.rr(14.0, 12.0, 190.0, 76.0, 10.0, "#f6ecd3");
+        p.rr_s(14.0, 12.0, 190.0, 76.0, 10.0, 2.0, "#c8b184");
+        match m {
+            MiniKind::Bowling => {
+                p.save();
+                p.c.translate(48.0 as f64, 74.0 as f64);
+                p.c.scale(0.55, 0.55);
+                draw_wallnut(p, 0.0, 0.0, g.time, 1.0);
+                p.restore();
+                p.text("×", 78.0, 56.0, 16.0, "#8a6a34", "center", true);
+                p.text(&format!("{}", g.bowl_stock), 96.0, 62.0, 26.0, "#4a3010", "left", true);
+                p.text("坚果", 176.0, 62.0, 13.0, "#7a5a20", "right", false);
+                p.text("点草坪任意一行，投出巨型坚果", 320.0, 52.0, 15.0, rgba(226, 246, 205, 0.9), "left", false);
+            }
+            MiniKind::Vase => {
+                let left = g.vases.iter().filter(|v| !v.broken).count();
+                draw_vase_body(p, 46.0, 74.0, 0.5);
+                p.text(&format!("{}", left), 82.0, 62.0, 26.0, "#4a3010", "left", true);
+                p.text("个花瓶未破", 122.0, 62.0, 13.0, "#7a5a20", "left", false);
+                p.text("点花瓶砸开，清光僵尸即可过关", 320.0, 52.0, 15.0, rgba(226, 246, 205, 0.9), "left", false);
+            }
+        }
+    } else {
+        // 阳光计数
+        p.rr(14.0, 12.0, 120.0, 76.0, 10.0, "#f6ecd3");
+        p.rr_s(14.0, 12.0, 120.0, 76.0, 10.0, 2.0, "#c8b184");
+        let pulse = 1.0 + g.sun_pop * 0.18;
+        p.save();
+        p.c.translate(50.0 as f64, 50.0 as f64);
+        p.c.scale(pulse as f64, pulse as f64);
+        p.circle(0.0, 0.0, 22.0, rgba(255, 210, 60, 0.18));
+        p.circle(0.0, 0.0, 17.0, "#ffcf3f");
+        p.circle(-4.0, -4.0, 5.0, "#fff3bf");
+        for i in 0..8 {
+            let a = i as f32 / 8.0 * TAU;
+            p.line(
+                &[(a.cos() * 18.0, a.sin() * 18.0), (a.cos() * 23.0, a.sin() * 23.0)],
+                2.5,
+                "#ffcf3f",
+            );
+        }
+        p.restore();
+        p.text(&format!("{}", g.sun), 122.0, 52.0, 26.0, "#4a3010", "right", true);
 
-    // 卡片：只画本关已选种子
-    for i in 0..g.seeds.len() {
-        draw_card(p, g, i);
+        // 卡片：只画本关已选种子
+        for i in 0..g.seeds.len() {
+            draw_card(p, g, i);
+        }
+        draw_shovel_card(p, g);
     }
-    draw_shovel_card(p, g);
 
     // 波次面板
     let (wx, wy, ww, wh) = WAVE_PANEL;
     p.rr(wx, wy, ww, wh, 10.0, rgba(16, 34, 12, 0.82));
     p.rr_s(wx, wy, ww, wh, 10.0, 2.0, rgba(233, 196, 106, 0.35));
-    let label = if g.wave == 0 {
+    let label = if let Some(m) = g.mini {
+        mini_cfg_label(m)
+    } else if g.wave == 0 {
         "僵尸即将到来".to_string()
     } else {
         format!("第 {} / {} 波", g.wave, g.cfg.waves)
@@ -1699,7 +1757,11 @@ fn draw_hud(p: &P, g: &Game) {
         false,
     );
     p.rr(wx + 12.0, wy + 42.0, ww - 24.0, 12.0, 6.0, "#0c1c09");
-    let prog = (g.wave as f32 / g.cfg.waves as f32).clamp(0.0, 1.0);
+    let prog = if g.cfg.waves > 0 {
+        (g.wave as f32 / g.cfg.waves as f32).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if prog > 0.0 {
         p.rr(wx + 12.0, wy + 42.0, (ww - 24.0) * prog, 12.0, 6.0, "#e9c46a");
         p.rr(wx + 12.0, wy + 42.0, (ww - 24.0) * prog, 5.0, 3.0, "#ffe9ad");
@@ -1742,23 +1804,37 @@ fn draw_hud(p: &P, g: &Game) {
     });
 
     // 底部提示
-    let hint = if let Some(k) = g.selected {
+    let hint = if let Some(MiniKind::Bowling) = g.mini {
+        "巨型坚果会碾碎整排僵尸 · 库存每 7 秒 +1".to_string()
+    } else if let Some(MiniKind::Vase) = g.mini {
+        "砸开花瓶：植物白送，僵尸会直接下场".to_string()
+    } else if let Some(k) = g.selected {
         format!("已选择 {}（{} 阳光）· 点击草坪空格种下", k.name(), k.cost())
     } else if g.shovel {
         "铲子已选中 · 点击植物即可移除".to_string()
     } else {
         "点击卡片选择植物，点击阳光收集 · 右键取消选择".to_string()
     };
-    p.text(&hint, 320.0, 650.0, 15.0, rgba(20, 40, 10, 0.75), "left", false);
-    p.text(
-        &format!("植物 {} · 用时 {}", g.planted, time_str(g.elapsed)),
-        W - 16.0,
-        650.0,
-        14.0,
-        rgba(20, 40, 10, 0.7),
-        "right",
-        false,
-    );
+    if g.mini.is_none() {
+        p.text_out(&hint, 320.0, 650.0, 15.0, "#fff7d6", "#243a12", "left", false);
+        p.text_out(
+            &format!("植物 {} · 用时 {}", g.planted, time_str(g.elapsed)),
+            W - 16.0,
+            650.0,
+            14.0,
+            "#f4f7e2",
+            "#243a12",
+            "right",
+            false,
+        );
+    } else {
+        let tail = if let Some(MiniKind::Bowling) = g.mini {
+            format!("库存 {} · 用时 {}", g.bowl_stock, time_str(g.elapsed))
+        } else {
+            format!("未破花瓶 {} · 用时 {}", g.vases.iter().filter(|v| !v.broken).count(), time_str(g.elapsed))
+        };
+        p.text_out(&tail, W - 16.0, 650.0, 14.0, "#f4f7e2", "#243a12", "right", false);
+    }
 
     // 卡片悬停提示
     if let Some(i) = hovered_card(g) {
@@ -2064,7 +2140,13 @@ fn draw_menu(p: &P, g: &Game) {
     p.rr(sr.0, sr.1, sr.2, sr.3, 12.0, if sh { "#6c8f3c" } else { "#5a7a32" });
     p.rr_s(sr.0, sr.1, sr.2, sr.3, 12.0, 2.0, if sh { "#e9f5bd" } else { "#c6dd8e" });
     p.text("生 存 模 式 · 无尽", sr.0 + sr.2 * 0.5, sr.1 + 31.0, 20.0, "#f8ffe8", "center", true);
-    p.text("点击冒险模式 → 五章五十关地图 → 选关卡 → 选种子开战", W * 0.5, 588.0, 13.0, rgba(236, 248, 218, 0.9), "center", false);
+    let mr = BTN_MINIGAME;
+    let mh = rect_contains(mr, g.mouse.0, g.mouse.1);
+    p.rr(mr.0, mr.1 + 3.0, mr.2, mr.3, 12.0, rgba(0, 0, 0, 0.32));
+    p.rr(mr.0, mr.1, mr.2, mr.3, 12.0, if mh { "#7a5ea8" } else { "#644c8c" });
+    p.rr_s(mr.0, mr.1, mr.2, mr.3, 12.0, 2.0, if mh { "#e6dcff" } else { "#c3b4e6" });
+    p.text("迷 你 游 戏", mr.0 + mr.2 * 0.5, mr.1 + 31.0, 20.0, "#fbf6ff", "center", true);
+    p.text("冒险模式 → 五章五十关；迷你游戏 → 坚果保龄球 / 花瓶破碎器", W * 0.5, 640.0, 13.0, rgba(236, 248, 218, 0.9), "center", false);
     p.text("Rust + WebAssembly ｜ 正版植物立绘与原声素材 ｜ Canvas 2D", W * 0.5, 706.0, 13.0, rgba(230, 245, 210, 0.75), "center", false);
 }
 
@@ -2171,7 +2253,7 @@ fn draw_map(p: &P, g: &Game) {
     p.text("顶部标签切换章节 · 右键 / Esc 返回主菜单 · 共 50 关", W * 0.5, 686.0, 12.0, rgba(206, 229, 181, 0.8), "center", false);
 }
 
-fn draw_pause(p: &P, _g: &Game) {
+fn draw_pause(p: &P, g: &Game) {
     p.rect(0.0, 0.0, W, H, rgba(6, 14, 6, 0.58));
     p.rr(400.0, 210.0, 480.0, 430.0, 22.0, rgba(16, 34, 12, 0.9));
     p.rr_s(400.0, 210.0, 480.0, 430.0, 22.0, 2.0, rgba(233, 196, 106, 0.5));
@@ -2181,6 +2263,20 @@ fn draw_pause(p: &P, _g: &Game) {
     p.rr(START_BTN.0, START_BTN.1, START_BTN.2, START_BTN.3, 14.0, "#63a838");
     p.rr_s(START_BTN.0, START_BTN.1, START_BTN.2, START_BTN.3, 14.0, 3.0, "#cdf39b");
     p.text_out("继 续", W * 0.5, START_BTN.1 + 39.0, 28.0, "#ffffff", "#2c4c18", "center", true);
+    if g.mini.is_some() {
+        p.rr(MINI_EXIT.0, MINI_EXIT.1, MINI_EXIT.2, MINI_EXIT.3, 12.0, "#7a5ea8");
+        p.rr_s(MINI_EXIT.0, MINI_EXIT.1, MINI_EXIT.2, MINI_EXIT.3, 12.0, 2.0, "#d8cbf0");
+        p.text_out(
+            "返 回 迷 你 游 戏",
+            W * 0.5,
+            MINI_EXIT.1 + 35.0,
+            22.0,
+            "#fbf6ff",
+            "#3a2a58",
+            "center",
+            true,
+        );
+    }
 }
 
 fn draw_end(p: &P, g: &Game, win: bool) {
@@ -2222,7 +2318,9 @@ fn draw_end(p: &P, g: &Game, win: bool) {
         false,
     );
     p.text(
-        if win {
+        if g.mini.is_some() {
+            if win { "小游戏通关，节奏比冒险模式快得多" } else { "再试一次：卡准僵尸走到哪一行再投" }
+        } else if win {
             "Rust 逻辑 + Canvas 绘制，全部在浏览器里跑"
         } else {
             "提示：坚果墙挡在前面，樱桃炸弹清一片"
@@ -2237,7 +2335,13 @@ fn draw_end(p: &P, g: &Game, win: bool) {
     p.rr(AGAIN_BTN.0, AGAIN_BTN.1, AGAIN_BTN.2, AGAIN_BTN.3, 14.0, "#63a838");
     p.rr_s(AGAIN_BTN.0, AGAIN_BTN.1, AGAIN_BTN.2, AGAIN_BTN.3, 14.0, 3.0, "#cdf39b");
     p.text_out(
-        if win && g.level + 1 < LEVEL_COUNT { "下 一 关" } else { "再 来 一 局" },
+        if g.mini.is_some() {
+            "再 来 一 局"
+        } else if win && g.level + 1 < LEVEL_COUNT {
+            "下 一 关"
+        } else {
+            "再 来 一 局"
+        },
         W * 0.5,
         AGAIN_BTN.1 + 38.0,
         28.0,
@@ -2246,4 +2350,113 @@ fn draw_end(p: &P, g: &Game, win: bool) {
         "center",
         true,
     );
+}
+
+fn draw_vase_body(p: &P, cx: f32, base: f32, sc: f32) {
+    p.ell(cx, base + 1.0, 30.0 * sc, 8.0 * sc, rgba(0, 0, 0, 0.26));
+    // 底座与主体
+    p.ell(cx, base - 4.0 * sc, 17.0 * sc, 7.0 * sc, "#8d5f39");
+    p.ell(cx, base - 24.0 * sc, 24.0 * sc, 22.0 * sc, "#b9834f");
+    p.ell(cx, base - 24.0 * sc, 24.0 * sc, 22.0 * sc, "#b9834f");
+    // 高光与纹带
+    p.ell(cx - 9.0 * sc, base - 30.0 * sc, 7.0 * sc, 10.0 * sc, rgba(226, 184, 133, 0.85));
+    p.line(
+        &[
+            (cx - 21.0 * sc, base - 14.0 * sc),
+            (cx + 21.0 * sc, base - 14.0 * sc),
+        ],
+        3.0 * sc,
+        "#96683d",
+    );
+    p.line(
+        &[
+            (cx - 20.0 * sc, base - 34.0 * sc),
+            (cx + 20.0 * sc, base - 34.0 * sc),
+        ],
+        2.0 * sc,
+        rgba(150, 104, 61, 0.7),
+    );
+    // 口沿
+    p.ell(cx, base - 48.0 * sc, 14.0 * sc, 6.0 * sc, "#8d5f39");
+    p.ell(cx, base - 49.0 * sc, 10.0 * sc, 4.0 * sc, "#5f3d24");
+}
+
+fn draw_vase(p: &P, v: &Vase, h: f32, time: f32) {
+    let cx = GRID_X + v.col as f32 * CELL_W + CELL_W * 0.5;
+    let base = GRID_Y + v.row as f32 * h + h - 6.0;
+    let bob = (time * 2.4 + (v.row * 7 + v.col) as f32).sin() * 2.0;
+    if v.pop > 0.0 {
+        p.save();
+        p.alpha(v.pop.min(1.0));
+        draw_vase_body(p, cx, base + bob, 1.0 + v.pop * 0.35);
+        p.restore();
+        p.alpha(1.0);
+        return;
+    }
+    draw_vase_body(p, cx, base + bob, 1.0);
+}
+
+fn draw_minigames(p: &P, g: &Game) {
+    draw_menu_backdrop(p, g);
+    p.rect(0.0, 0.0, W, H, rgba(8, 20, 8, 0.62));
+    p.text_out("迷 你 游 戏", W * 0.5, 116.0, 50.0, "#ffe14d", "#3c2404", "center", true);
+    p.text(
+        "MINIGAMES · 原版小游戏玩法",
+        W * 0.5,
+        156.0,
+        14.0,
+        rgba(226, 246, 205, 0.85),
+        "center",
+        false,
+    );
+    draw_btn(p, MINI_BACK, g.mouse, |q| {
+        q.text(
+            "‹  返回",
+            MINI_BACK.0 + 18.0,
+            MINI_BACK.1 + 26.0,
+            16.0,
+            "#f4ffe4",
+            "left",
+            true,
+        );
+    });
+    for i in 0..MINI_COUNT {
+        let r = mini_card_rect(i);
+        let hover = rect_contains(r, g.mouse.0, g.mouse.1);
+        p.rr(r.0, r.1 + 4.0, r.2, r.3, 16.0, rgba(0, 0, 0, 0.35));
+        p.rr(r.0, r.1, r.2, r.3, 16.0, if hover { "#f8e9bd" } else { "#eedcae" });
+        p.rr_s(r.0, r.1, r.2, r.3, 16.0, 3.0, if hover { "#fff6cf" } else { "#c9ae71" });
+        let icx = r.0 + 94.0;
+        let icy = r.1 + r.3 - 26.0;
+        if i == 0 {
+            draw_wallnut(p, icx, icy, g.time, 1.0);
+            for t in 0..3 {
+                let x = icx + 46.0 + t as f32 * 12.0;
+                let y = icy - 34.0 + t as f32 * 2.0;
+                p.line(&[(x, y), (x + 14.0, y)], 3.0, rgba(255, 255, 230, 0.55));
+            }
+        } else {
+            draw_vase_body(p, icx, icy + 6.0, 1.0);
+        }
+        p.text(MINI_NAMES[i], r.0 + 176.0, r.1 + 52.0, 27.0, "#4a2c08", "left", true);
+        p.text(
+            MINI_SUBS[i],
+            r.0 + 178.0,
+            r.1 + 78.0,
+            12.0,
+            rgba(120, 84, 30, 0.85),
+            "left",
+            false,
+        );
+        p.text(MINI_HINTS[i], r.0 + 176.0, r.1 + 110.0, 14.0, "#5c3d12", "left", false);
+        p.text(
+            "点 击 开 始",
+            r.0 + r.2 - 44.0,
+            r.1 + r.3 * 0.5 + 8.0,
+            15.0,
+            "#7a5a20",
+            "right",
+            true,
+        );
+    }
 }

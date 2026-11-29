@@ -932,3 +932,86 @@ pub fn row_ground(row: usize, h: f32) -> f32 {
 pub fn rect_contains(r: (f32, f32, f32, f32), x: f32, y: f32) -> bool {
     x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3
 }
+
+// ---------------- 迷你游戏 ----------------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MiniKind {
+    Bowling,
+    Vase,
+}
+
+pub const MINI_COUNT: usize = 2;
+pub const MINI_NAMES: [&str; MINI_COUNT] = ["坚果保龄球", "花瓶破碎器"];
+pub const MINI_SUBS: [&str; MINI_COUNT] = ["WALL-NUT BOWLING", "VASEBREAKER"];
+pub const MINI_HINTS: [&str; MINI_COUNT] = [
+    "点草坪任意一行，巨型坚果滚过去压碎整排僵尸",
+    "点花瓶砸开：可能蹦出植物，也可能蹦出僵尸",
+];
+pub const BTN_MINIGAME: (f32, f32, f32, f32) = (498.0, 576.0, 284.0, 50.0);
+pub const MINI_BACK: (f32, f32, f32, f32) = (12.0, 12.0, 92.0, 40.0);
+pub const MINI_EXIT: (f32, f32, f32, f32) = (490.0, 640.0, 300.0, 54.0);
+
+pub fn mini_card_rect(i: usize) -> (f32, f32, f32, f32) {
+    (252.0, 214.0 + i as f32 * 168.0, 776.0, 148.0)
+}
+
+pub static MINI_BOWL_POOL: [ZombieKind; 6] = [
+    ZombieKind::Basic,
+    ZombieKind::Cone,
+    ZombieKind::Bucket,
+    ZombieKind::Flag,
+    ZombieKind::Newspaper,
+    ZombieKind::Football,
+];
+
+pub static MINI_VASE_POOL: [ZombieKind; 4] = [
+    ZombieKind::Basic,
+    ZombieKind::Cone,
+    ZombieKind::Bucket,
+    ZombieKind::Gargantuar,
+];
+
+pub static VASE_PLANTS: [PlantKind; 6] = [
+    PlantKind::Peashooter,
+    PlantKind::SnowPea,
+    PlantKind::Repeater,
+    PlantKind::WallNut,
+    PlantKind::Sunflower,
+    PlantKind::Cherry,
+];
+
+pub fn mini_cfg(k: MiniKind) -> LevelCfg {
+    match k {
+        MiniKind::Bowling => LevelCfg {
+            name: "迷你游戏 · 坚果保龄球",
+            subtitle: "点击草坪任意一行，投出巨型坚果",
+            sun: 0,
+            waves: 10,
+            first_wave: 9.0,
+            flag_wave: 5,
+            gaps: &GAPS_50,
+            tint: (0, 0, 0, 0.0),
+            pool: &MINI_BOWL_POOL,
+            plants: &[],
+            terrain: Terrain::Lawn,
+            slots: 0,
+            seed_hint: "坚果会随时间补充，点哪一行就砸哪一行",
+        },
+        MiniKind::Vase => LevelCfg {
+            name: "迷你游戏 · 花瓶破碎器",
+            subtitle: "砸开花瓶：里面可能是植物，也可能是僵尸",
+            sun: 0,
+            waves: 0,
+            first_wave: 1.0e9,
+            flag_wave: 0,
+            gaps: &GAPS_50,
+            tint: (0, 0, 0, 0.0),
+            pool: &MINI_VASE_POOL,
+            plants: &VASE_PLANTS,
+            terrain: Terrain::Lawn,
+            slots: 0,
+            seed_hint: "把全部花瓶砸开、清光僵尸即过关",
+        },
+    }
+}

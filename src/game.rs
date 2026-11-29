@@ -5,6 +5,7 @@ use crate::sfx::Sfx;
 pub enum State {
     Menu,
     Map,
+    Minigames,
     Choosing,
     Playing,
     Paused,
@@ -39,6 +40,28 @@ pub enum SunState {
     Falling,
     Idle,
     Collect,
+}
+
+pub struct Bowl {
+    pub row: usize,
+    pub x: f32,
+    pub hits: u32,
+    pub t: f32,
+}
+
+#[derive(Clone, Copy)]
+pub enum VaseKind {
+    Plant(PlantKind),
+    Zombie(ZombieKind),
+    Empty,
+}
+
+pub struct Vase {
+    pub row: usize,
+    pub col: usize,
+    pub kind: VaseKind,
+    pub broken: bool,
+    pub pop: f32,
 }
 
 pub struct Sun {
@@ -173,6 +196,11 @@ pub struct Game {
     pub cfg: LevelCfg,
     pub last_planted: Option<PlantKind>,
     pub endless: bool,
+    pub mini: Option<MiniKind>,
+    pub bowls: Vec<Bowl>,
+    pub vases: Vec<Vase>,
+    pub bowl_stock: u32,
+    pub bowl_cd: f32,
 }
 
 fn part(
@@ -247,6 +275,11 @@ impl Game {
             cfg: level_cfg(0),
             last_planted: None,
             endless: false,
+            mini: None,
+            bowls: Vec::new(),
+            vases: Vec::new(),
+            bowl_stock: 4,
+            bowl_cd: 0.0,
         }
     }
 
@@ -267,6 +300,17 @@ impl Game {
         self.toast = None;
         self.sfx.click();
         self.sfx.music(true);
+    }
+
+    pub fn enter_mini(&mut self, k: MiniKind) {
+        self.endless = false;
+        self.mini = Some(k);
+        self.level = 0;
+        self.cfg = mini_cfg(k);
+        self.seeds.clear();
+        self.selected = None;
+        self.shovel = false;
+        self.start();
     }
 
     pub fn enter_choose(&mut self, level: usize) {
@@ -313,6 +357,9 @@ impl Game {
             self.cfg.pool = crate::defs::ZOMBIE_ALL;
             self.cfg.slots = 9;
         }
+        if let Some(m) = self.mini {
+            self.cfg = mini_cfg(m);
+        }
         self.elapsed = 0.0;
         self.sun = self.cfg.sun;
         self.sun_pop = 0.0;
@@ -347,6 +394,13 @@ impl Game {
         self.rng = Rng::new(
             (js_sys::Date::now() as u64) ^ 0x51_7c_c1_b7_2d_12_9f_3d,
         );
+        self.bowls.clear();
+        self.vases.clear();
+        self.bowl_stock = 4;
+        self.bowl_cd = 0.0;
+        if let Some(MiniKind::Vase) = self.mini {
+            self.fill_vases();
+        }
         self.sfx.resume();
     }
 
@@ -383,7 +437,10 @@ impl Game {
                 self.toast = None;
             }
         }
-        self.update_suns(dt);
+        if self.mini.is_none() {
+            self.update_suns(dt);
+        }
+        self.update_mini(dt);
         self.update_plants(dt);
         self.update_peas(dt);
         self.update_zombies(dt);
@@ -1803,6 +1860,11 @@ impl Game {
                 }
             }
         }
+        // 花瓶破碎器：必须把场上花瓶全砸开
+        if self.mini == Some(MiniKind::Vase) && !self.vases.iter().all(|v| v.broken) {
+            self.win_delay = 0.0;
+            return;
+        }
         // 胜利：最后一波结束且场上清空
         if self.wave >= self.cfg.waves && self.pending.is_empty() {
             let clear = self.zombies.iter().all(|z| z.dying);
@@ -1819,6 +1881,7 @@ impl Game {
         }
     }
 
+
     // ---------------- 交互 ----------------
 
     pub fn pointer_move(&mut self, x: f32, y: f32) {
@@ -1833,11 +1896,30 @@ impl Game {
                     self.enter_survival();
                     return;
                 }
+                if button != 2 && rect_contains(BTN_MINIGAME, x, y) {
+                    self.state = State::Minigames;
+                    self.sfx.click();
+                    return;
+                }
                 if button != 2 && rect_contains(BTN_ADVENTURE, x, y) {
                     self.endless = false;
                     self.state = State::Map;
                     self.sfx.click();
                     return;
+                }
+            }
+            State::Minigames => {
+                if button == 2 || rect_contains(MINI_BACK, x, y) {
+                    self.state = State::Menu;
+                    self.sfx.click();
+                    return;
+                }
+                for i in 0..MINI_COUNT {
+                    if rect_contains(mini_card_rect(i), x, y) {
+                        let k = if i == 0 { MiniKind::Bowling } else { MiniKind::Vase };
+                        self.enter_mini(k);
+                        return;
+                    }
                 }
             }
             State::Map => {
@@ -1911,6 +1993,15 @@ impl Game {
                     self.sfx.enabled = !self.muted;
                     self.sfx.click();
                     self.sfx.music(!self.muted);
+                    return;
+                }
+                if let Some(m) = self.mini {
+                    if let Some((row, col)) = self.grid_at(x, y) {
+                        match m {
+                            MiniKind::Bowling => self.launch_bowl(row),
+                            MiniKind::Vase => self.smash_vase(row, col),
+                        }
+                    }
                     return;
                 }
                 // 阳光优先
@@ -2004,6 +2095,13 @@ impl Game {
                 }
             }
             State::Paused => {
+                if self.mini.is_some() && rect_contains(MINI_EXIT, x, y) {
+                    self.mini = None;
+                    self.state = State::Minigames;
+                    self.sfx.music(false);
+                    self.sfx.click();
+                    return;
+                }
                 if rect_contains(BTN_PAUSE, x, y) || rect_contains(START_BTN, x, y) {
                     self.state = State::Playing;
                     self.sfx.click();
@@ -2011,6 +2109,14 @@ impl Game {
                 }
             }
             State::Won | State::Lost => {
+                if self.mini.is_some() {
+                    if rect_contains(AGAIN_BTN, x, y) {
+                        let m = self.mini.unwrap();
+                        self.enter_mini(m);
+                        return;
+                    }
+                    return;
+                }
                 if rect_contains(AGAIN_BTN, x, y) {
                     let next = if self.state == State::Won {
                         (self.level + 1).min(LEVEL_COUNT - 1)
@@ -2223,4 +2329,173 @@ fn hurt_zombie(z: &mut Zombie, dmg: f32) {
         z.hp -= dmg;
     }
     z.flash = 1.0;
+}
+
+// ---------------- 迷你游戏 ----------------
+
+impl Game {
+    fn push_zombie(&mut self, kind: ZombieKind, row: usize, x: f32) {
+        self.zombies.push(Zombie {
+            kind,
+            row,
+            x,
+            hp: kind.hp(),
+            max_hp: kind.hp(),
+            speed: self.rng.f(kind.speed_range().0, kind.speed_range().1),
+            t: self.rng.f(0.0, 5.0),
+            slow: 0.0,
+            eating: false,
+            eat_t: 0.0,
+            dying: false,
+            death_t: 0.0,
+            flash: 0.0,
+            groan: self.rng.f(1.0, 4.0),
+            hit_flash: 0.0,
+            shield: kind.shield(),
+            vaulted: false,
+            diverted: false,
+            phase: 0,
+        });
+    }
+
+    fn fill_vases(&mut self) {
+        let plants = mini_cfg(MiniKind::Vase).plants;
+        let pool = crate::defs::MINI_VASE_POOL;
+        let mut spots: Vec<(usize, usize)> = Vec::new();
+        for r in 0..self.rows() {
+            for c in 0..COLS {
+                spots.push((r, c));
+            }
+        }
+        let mut placed = 0;
+        while placed < 14 && !spots.is_empty() {
+            let i = self.rng.range(spots.len());
+            let (row, col) = spots.remove(i);
+            let roll = self.rng.range(100);
+            let kind = if roll < 58 {
+                VaseKind::Plant(plants[self.rng.range(plants.len())])
+            } else if roll < 92 {
+                VaseKind::Zombie(pool[self.rng.range(pool.len())])
+            } else {
+                VaseKind::Empty
+            };
+            self.vases.push(Vase { row, col, kind, broken: false, pop: 0.0 });
+            placed += 1;
+        }
+    }
+
+    fn launch_bowl(&mut self, row: usize) {
+        if self.bowl_stock == 0 {
+            self.toast = Some(("坚果还在补充…".into(), 1.3, true));
+            return;
+        }
+        self.bowl_stock -= 1;
+        self.bowls.push(Bowl { row, x: GRID_X - 46.0, hits: 0, t: 0.0 });
+        self.sfx.plant();
+    }
+
+    fn smash_vase(&mut self, row: usize, col: usize) {
+        let Some(i) = self
+            .vases
+            .iter()
+            .position(|v| v.row == row && v.col == col && !v.broken)
+        else {
+            return;
+        };
+        self.vases[i].broken = true;
+        self.vases[i].pop = 1.0;
+        let kind = self.vases[i].kind;
+        let (cx, _cy) = self.cell_center(row, col);
+        for _ in 0..10 {
+            self.particles.push(part(
+                cx + self.rng.f(-22.0, 22.0),
+                self.mouse.1 + self.rng.f(-18.0, 6.0),
+                self.rng.f(-60.0, 60.0),
+                self.rng.f(-90.0, -20.0),
+                0.55,
+                4.0,
+                (168, 128, 86),
+                120.0,
+                PKind::Dot,
+            ));
+        }
+        match kind {
+            VaseKind::Plant(k) => {
+                if self.can_place(k, row, col).is_ok() {
+                    // 花瓶里的植物白送：先补回等额阳光再种，净消耗为 0
+                    self.sun = self.sun.saturating_add(k.cost());
+                    self.plant_at(k, row, col);
+                }
+            }
+            VaseKind::Zombie(z) => {
+                let x = GRID_X + col as f32 * CELL_W + 34.0;
+                self.push_zombie(z, row, x);
+                self.shake = self.shake.max(6.0);
+            }
+            VaseKind::Empty => {}
+        }
+        self.sfx.click();
+    }
+
+    fn update_mini(&mut self, dt: f32) {
+        for v in self.vases.iter_mut() {
+            if v.pop > 0.0 {
+                v.pop = (v.pop - dt * 2.2).max(0.0);
+            }
+        }
+        if self.mini != Some(MiniKind::Bowling) {
+            return;
+        }
+        self.bowl_cd -= dt;
+        if self.bowl_cd <= 0.0 {
+            self.bowl_cd = 7.0;
+            if self.bowl_stock < 6 {
+                self.bowl_stock += 1;
+            }
+        }
+        let mut drop: Vec<usize> = Vec::new();
+        for bi in 0..self.bowls.len() {
+            let (row, bx) = {
+                let b = &mut self.bowls[bi];
+                b.t += dt;
+                b.x += 560.0 * dt;
+                (b.row, b.x)
+            };
+            let mut hits = self.bowls[bi].hits;
+            for zi in 0..self.zombies.len() {
+                if hits >= 8 {
+                    break;
+                }
+                let z = &mut self.zombies[zi];
+                if z.row != row || z.dying {
+                    continue;
+                }
+                let x0 = bx - 560.0 * dt - 6.0;
+                if z.x + 26.0 >= x0 && z.x - 26.0 <= bx + 10.0 {
+                    // 扫掠命中：球在当前帧的位移区间覆盖僵尸身位即算撞上
+                } else {
+                    continue;
+                }
+                z.hp -= 2600.0;
+                z.hit_flash = 1.0;
+                z.shield = 0.0;
+                hits += 1;
+                self.shake = self.shake.max(5.0);
+                self.sfx.bite();
+                if z.hp <= 0.0 {
+                    z.hp = 0.0;
+                    z.dying = true;
+                    z.death_t = 0.0;
+                    self.kills += 1;
+                }
+            }
+            self.bowls[bi].hits = hits;
+            if bx > W + 90.0 {
+                drop.push(bi);
+            }
+        }
+        for bi in drop.into_iter().rev() {
+            self.bowls.remove(bi);
+        }
+    }
 }

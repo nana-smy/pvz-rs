@@ -42,6 +42,20 @@ pub const SHOVEL_W: f32 = 62.0;
 pub const SHOVEL_H: f32 = 72.0;
 
 pub const WAVE_PANEL: (f32, f32, f32, f32) = (916.0, 14.0, 166.0, 76.0);
+pub const IZ_CARDS: [(ZombieKind, i32); 7] = [
+    (ZombieKind::Basic, 50),
+    (ZombieKind::Cone, 75),
+    (ZombieKind::Bucket, 125),
+    (ZombieKind::PoleVault, 100),
+    (ZombieKind::Digger, 125),
+    (ZombieKind::Football, 175),
+    (ZombieKind::Gargantuar, 300),
+];
+
+pub fn iz_card_rect(i: usize) -> (f32, f32, f32, f32) {
+    (178.0 + i as f32 * 92.0, 8.0, 84.0, 92.0)
+}
+
 pub const BTN_PAUSE: (f32, f32, f32, f32) = (1092.0, 22.0, 46.0, 46.0);
 pub const BTN_RESTART: (f32, f32, f32, f32) = (1148.0, 22.0, 46.0, 46.0);
 pub const BTN_SOUND: (f32, f32, f32, f32) = (1204.0, 22.0, 46.0, 46.0);
@@ -1022,12 +1036,13 @@ pub enum MiniKind {
     Vase,
 }
 
-pub const MINI_COUNT: usize = 2;
-pub const MINI_NAMES: [&str; MINI_COUNT] = ["坚果保龄球", "花瓶破碎器"];
-pub const MINI_SUBS: [&str; MINI_COUNT] = ["WALL-NUT BOWLING", "VASEBREAKER"];
+pub const MINI_COUNT: usize = 3;
+pub const MINI_NAMES: [&str; MINI_COUNT] = ["坚果保龄球", "花瓶破碎器", "我是僵尸"];
+pub const MINI_SUBS: [&str; MINI_COUNT] = ["WALL-NUT BOWLING", "VASEBREAKER", "I, ZOMBIE · 解谜"];
 pub const MINI_HINTS: [&str; MINI_COUNT] = [
     "点草坪任意一行，巨型坚果滚过去压碎整排僵尸",
     "点花瓶砸开：可能蹦出植物，也可能蹦出僵尸",
+    "用脑子换僵尸，吃光整片草坪"
 ];
 pub const BTN_MINIGAME: (f32, f32, f32, f32) = (498.0, 576.0, 284.0, 50.0);
 pub const BTN_ALMANAC: (f32, f32, f32, f32) = (498.0, 636.0, 284.0, 50.0);

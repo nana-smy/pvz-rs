@@ -1714,6 +1714,40 @@ fn draw_hud(p: &P, g: &Game) {
                 p.text("点花瓶砸开，清光僵尸即可过关", 320.0, 52.0, 15.0, rgba(226, 246, 205, 0.9), "left", false);
             }
         }
+    } else if g.iz {
+        // I,Zombie：脑子计数 + 僵尸卡
+        p.rr(14.0, 12.0, 150.0, 76.0, 10.0, "#f6ecd3");
+        p.rr_s(14.0, 12.0, 150.0, 76.0, 10.0, 2.0, "#c8b184");
+        p.save();
+        p.c.translate(46.0 as f64, 44.0 as f64);
+        p.circle(0.0, 0.0, 20.0, "#e6a3c7");
+        p.c.begin_path();
+        p.c.move_to(-9.0, -4.0);
+        p.c.line_to(-9.0, 6.0);
+        p.c.line_to(9.0, -6.0);
+        p.c.line_to(9.0, 4.0);
+        p.c.set_stroke_style_str("#a24a76");
+        p.c.set_line_width(3.0);
+        p.c.stroke();
+        p.restore();
+        p.text(&format!("{}", g.iz_brains), 152.0, 52.0, 24.0, "#4a3010", "right", true);
+        p.text("脑子", 152.0, 74.0, 11.0, "#7a5a20", "right", false);
+        for i in 0..IZ_CARDS.len() {
+            let (k, cost) = IZ_CARDS[i];
+            let r = iz_card_rect(i);
+            let on = g.iz_pick == Some(k);
+            let afford = g.iz_brains >= cost;
+            let hover = rect_contains(r, g.mouse.0, g.mouse.1);
+            p.rr(r.0, r.1, r.2, r.3, 8.0, if on { "#ffe9a8" } else if hover { "#f2e6c4" } else { "#e8dcc0" });
+            p.rr_s(r.0, r.1, r.2, r.3, 8.0, 2.5, if on { "#7fc94a" } else { "#b59860" });
+            let a = if afford { 1.0 } else { 0.42 };
+            p.alpha(a);
+            p.text(k.name_cn(), r.0 + r.2 * 0.5, r.1 + 34.0, 12.0, "#4a2c08", "center", true);
+            p.text(&format!("{}", cost), r.0 + r.2 * 0.5, r.1 + 62.0, 16.0, "#7a2c08", "center", true);
+            p.text("脑子", r.0 + r.2 * 0.5, r.1 + 82.0, 10.0, "#8a6a34", "center", false);
+            p.alpha(1.0);
+        }
+
     } else {
         // 阳光计数
         p.rr(14.0, 12.0, 120.0, 76.0, 10.0, "#f6ecd3");
@@ -1747,7 +1781,9 @@ fn draw_hud(p: &P, g: &Game) {
     let (wx, wy, ww, wh) = WAVE_PANEL;
     p.rr(wx, wy, ww, wh, 10.0, rgba(16, 34, 12, 0.82));
     p.rr_s(wx, wy, ww, wh, 10.0, 2.0, rgba(233, 196, 106, 0.35));
-    let label = if let Some(m) = g.mini {
+    let label = if g.iz {
+        "我是僵尸 · 解谜".to_string()
+    } else if let Some(m) = g.mini {
         mini_cfg_label(m)
     } else if g.wave == 0 {
         "僵尸即将到来".to_string()
@@ -1757,15 +1793,12 @@ fn draw_hud(p: &P, g: &Game) {
         format!("第 {} / {} 波", g.wave, g.cfg.waves)
     };
     p.text(&label, wx + 10.0, wy + 20.0, 14.0, "#ffe8ad", "left", true);
-    p.text(
-        &format!("击杀 {}", g.kills),
-        wx + ww - 10.0,
-        wy + 20.0,
-        11.0,
-        "#c9e3a4",
-        "right",
-        false,
-    );
+    let cnt = if g.iz {
+        format!("植物 {}", g.plants.iter().filter(|p| p.hp > 0.0).count())
+    } else {
+        format!("击杀 {}", g.kills)
+    };
+    p.text(&cnt, wx + ww - 10.0, wy + 20.0, 11.0, "#c9e3a4", "right", false);
     p.rr(wx + 12.0, wy + 42.0, ww - 24.0, 12.0, 6.0, "#0c1c09");
     let prog = if g.cfg.waves > 0 {
         (g.wave as f32 / g.cfg.waves as f32).clamp(0.0, 1.0)
@@ -1814,7 +1847,9 @@ fn draw_hud(p: &P, g: &Game) {
     });
 
     // 底部提示
-    let hint = if let Some(MiniKind::Bowling) = g.mini {
+    let hint = if g.iz {
+        "点卡片选僵尸，再点草坪任意一行投放 · 右臂取消".to_string()
+    } else if let Some(MiniKind::Bowling) = g.mini {
         "巨型坚果会碾碎整排僵尸 · 库存每 7 秒 +1".to_string()
     } else if let Some(MiniKind::Vase) = g.mini {
         "砸开花瓶：植物白送，僵尸会直接下场".to_string()
@@ -1828,7 +1863,7 @@ fn draw_hud(p: &P, g: &Game) {
     if g.mini.is_none() {
         p.text_out(&hint, 320.0, 650.0, 15.0, "#fff7d6", "#243a12", "left", false);
         p.text_out(
-            &format!("植物 {} · 用时 {}", g.planted, time_str(g.elapsed)),
+            &format!("{} · 用时 {}", if g.iz { format!("脑子 {}", g.iz_brains) } else { format!("植物 {}", g.planted) }, time_str(g.elapsed)),
             W - 16.0,
             650.0,
             14.0,
@@ -2592,8 +2627,11 @@ fn draw_minigames(p: &P, g: &Game) {
                 let y = icy - 34.0 + t as f32 * 2.0;
                 p.line(&[(x, y), (x + 14.0, y)], 3.0, rgba(255, 255, 230, 0.55));
             }
-        } else {
+        } else if i == 1 {
             draw_vase_body(p, icx, icy + 6.0, 1.0);
+        } else {
+            p.circle(icx, icy - 26.0, 30.0, "#8f6b3d");
+            p.text("Z", icx, icy - 12.0, 34.0, "#f4e2c4", "center", true);
         }
         p.text(MINI_NAMES[i], r.0 + 176.0, r.1 + 52.0, 27.0, "#4a2c08", "left", true);
         p.text(

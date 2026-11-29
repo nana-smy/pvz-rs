@@ -201,6 +201,9 @@ pub struct Game {
     pub survival: Option<(usize, bool)>,
     pub alm_tab: usize,
     pub alm_page: usize,
+    pub iz: bool,
+    pub iz_brains: i32,
+    pub iz_pick: Option<ZombieKind>,
     pub mini: Option<MiniKind>,
     pub bowls: Vec<Bowl>,
     pub vases: Vec<Vase>,
@@ -283,6 +286,9 @@ impl Game {
             survival: None,
             alm_tab: 0,
             alm_page: 0,
+            iz: false,
+            iz_brains: 100,
+            iz_pick: None,
             mini: None,
             bowls: Vec::new(),
             vases: Vec::new(),
@@ -299,6 +305,35 @@ impl Game {
         };
         let per = crate::defs::ALM_COLS * crate::defs::ALM_ROWS;
         (n + per - 1) / per
+    }
+
+    pub fn enter_izombie(&mut self) {
+        self.iz = true;
+        self.survival = None;
+        self.mini = None;
+        self.endless = false;
+        self.level = 0;
+        self.start();
+        self.cfg.waves = 0;
+        self.cfg.first_wave = 1e9;
+        self.cfg.slots = 0;
+        self.cfg.plants = &[];
+        self.plants.clear();
+        let layout: [(PlantKind, usize, usize); 10] = [
+            (PlantKind::Peashooter, 0, 2), (PlantKind::WallNut, 0, 6),
+            (PlantKind::Sunflower, 1, 1), (PlantKind::Peashooter, 1, 3),
+            (PlantKind::Peashooter, 2, 2), (PlantKind::WallNut, 2, 5),
+            (PlantKind::SnowPea, 3, 3), (PlantKind::WallNut, 3, 6),
+            (PlantKind::Peashooter, 4, 2), (PlantKind::Sunflower, 4, 1),
+        ];
+        for (k, row, col) in layout {
+            self.plant_at(k, row, col);
+        }
+        self.iz_brains = 1000;
+        self.iz_pick = None;
+        self.banner = Some(("我是僵尸 · 用脑子换僵尸，把植物吃干净".into(), 2.6));
+        self.sfx.click();
+        self.sfx.music(true);
     }
 
     pub fn enter_survival_stage(&mut self, world: usize, hard: bool) {
@@ -473,14 +508,16 @@ impl Game {
                 self.toast = None;
             }
         }
-        if self.mini.is_none() {
+        if self.mini.is_none() && !self.iz {
             self.update_suns(dt);
         }
         self.update_mini(dt);
         self.update_plants(dt);
         self.update_peas(dt);
         self.update_zombies(dt);
-        self.update_mowers(dt);
+        if !self.iz {
+            self.update_mowers(dt);
+        }
         self.update_particles(dt);
         self.update_waves(dt);
         self.check_end(dt);
@@ -1884,6 +1921,25 @@ impl Game {
         if self.state != State::Playing {
             return;
         }
+        if self.iz {
+            for z in self.zombies.iter() {
+                if !z.dying && z.x < DEATH_X {
+                    self.state = State::Lost;
+                    self.sfx.music(false);
+                    self.sfx.lose();
+                    return;
+                }
+            }
+            if !self.plants.is_empty() && self.plants.iter().all(|p| p.hp <= 0.0) {
+                self.win_delay += dt;
+                if self.win_delay > 1.4 {
+                    self.state = State::Won;
+                    self.sfx.music(false);
+                    self.sfx.win();
+                }
+            }
+            return;
+        }
         // 失败：僵尸越过防线，且该行割草机已用
         for z in self.zombies.iter() {
             if !z.dying && z.x < DEATH_X {
@@ -2022,8 +2078,12 @@ impl Game {
                 }
                 for i in 0..MINI_COUNT {
                     if rect_contains(mini_card_rect(i), x, y) {
-                        let k = if i == 0 { MiniKind::Bowling } else { MiniKind::Vase };
-                        self.enter_mini(k);
+                        if i == 2 {
+                            self.enter_izombie();
+                        } else {
+                            let k = if i == 0 { MiniKind::Bowling } else { MiniKind::Vase };
+                            self.enter_mini(k);
+                        }
                         return;
                     }
                 }
@@ -2105,6 +2165,32 @@ impl Game {
                     self.sfx.enabled = !self.muted;
                     self.sfx.click();
                     self.sfx.music(!self.muted);
+                    return;
+                }
+                if self.iz {
+                    for i in 0..IZ_CARDS.len() {
+                        if rect_contains(iz_card_rect(i), x, y) {
+                            let (k, cost) = IZ_CARDS[i];
+                            if self.iz_brains < cost {
+                                self.toast = Some(("脑子不够".into(), 1.2, true));
+                            } else if self.iz_pick == Some(k) {
+                                self.iz_pick = None;
+                            } else {
+                                self.iz_pick = Some(k);
+                            }
+                            self.sfx.click();
+                            return;
+                        }
+                    }
+                    if let (Some(k), Some((row, _col))) = (self.iz_pick, self.grid_at(x, y)) {
+                        let cost = IZ_CARDS.iter().find(|(kk, _)| *kk == k).map(|(_, c)| *c).unwrap_or(0);
+                        if self.iz_brains >= cost {
+                            self.iz_brains -= cost;
+                            self.push_zombie(k, row, W + 40.0);
+                            self.iz_pick = None;
+                            self.sfx.plant();
+                        }
+                    }
                     return;
                 }
                 if let Some(m) = self.mini {

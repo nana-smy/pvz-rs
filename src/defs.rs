@@ -462,6 +462,39 @@ pub enum ZombieKind {
 }
 
 impl ZombieKind {
+    pub fn name_cn(self) -> &'static str {
+        match self {
+            ZombieKind::Basic => "普通僵尸",
+            ZombieKind::Cone => "路障僵尸",
+            ZombieKind::Bucket => "铁桶僵尸",
+            ZombieKind::Flag => "旗帜僵尸",
+            ZombieKind::PoleVault => "撑杆跳僵尸",
+            ZombieKind::ScreenDoor => "铁门僵尸",
+            ZombieKind::Football => "橄榄球僵尸",
+            ZombieKind::Ladder => "扶梯僵尸",
+            ZombieKind::Newspaper => "读报僵尸",
+            ZombieKind::Dancing => "舞王僵尸",
+            ZombieKind::BackupDancer => "伴舞僵尸",
+            ZombieKind::DuckyTube => "鸭子泳圈僵尸",
+            ZombieKind::Snorkel => "潜水僵尸",
+            ZombieKind::Zomboni => "冰车僵尸",
+            ZombieKind::Bobsled => "雪橇僵尸",
+            ZombieKind::DolphinRider => "海豚骑士僵尸",
+            ZombieKind::Jackbox => "玩偶匣僵尸",
+            ZombieKind::Balloon => "气球僵尸",
+            ZombieKind::Digger => "矿工僵尸",
+            ZombieKind::Pogo => "撑杆跳高僵尸",
+            ZombieKind::Yeti => "雪人僵尸",
+            ZombieKind::Bungee => "蹦极僵尸",
+            ZombieKind::Catapult => "投石车僵尸",
+            ZombieKind::Gargantuar => "巨人僵尸",
+            ZombieKind::Imp => "小鬼僵尸",
+            ZombieKind::Boss => "僵王博士",
+        }
+    }
+}
+
+impl ZombieKind {
     pub const ALL: [ZombieKind; 26] = [
         ZombieKind::Basic, ZombieKind::Flag, ZombieKind::Cone, ZombieKind::PoleVault,
         ZombieKind::Bucket, ZombieKind::Newspaper, ZombieKind::ScreenDoor, ZombieKind::Football,
@@ -997,6 +1030,20 @@ pub const MINI_HINTS: [&str; MINI_COUNT] = [
     "点花瓶砸开：可能蹦出植物，也可能蹦出僵尸",
 ];
 pub const BTN_MINIGAME: (f32, f32, f32, f32) = (498.0, 576.0, 284.0, 50.0);
+pub const BTN_ALMANAC: (f32, f32, f32, f32) = (498.0, 636.0, 284.0, 50.0);
+
+pub const ALM_TAB_PLANT: (f32, f32, f32, f32) = (430.0, 128.0, 200.0, 44.0);
+pub const ALM_TAB_ZOMBIE: (f32, f32, f32, f32) = (650.0, 128.0, 200.0, 44.0);
+pub const ALM_PREV: (f32, f32, f32, f32) = (452.0, 664.0, 120.0, 40.0);
+pub const ALM_NEXT: (f32, f32, f32, f32) = (708.0, 664.0, 120.0, 40.0);
+pub const ALM_COLS: usize = 6;
+pub const ALM_ROWS: usize = 4;
+
+pub fn alm_card_rect(i: usize) -> (f32, f32, f32, f32) {
+    let c = i % ALM_COLS;
+    let r = i / ALM_COLS;
+    (52.0 + c as f32 * 196.0, 190.0 + r as f32 * 120.0, 182.0, 108.0)
+}
 pub const MINI_BACK: (f32, f32, f32, f32) = (12.0, 12.0, 92.0, 40.0);
 pub const MINI_EXIT: (f32, f32, f32, f32) = (490.0, 640.0, 300.0, 54.0);
 

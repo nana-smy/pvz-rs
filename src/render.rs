@@ -198,6 +198,10 @@ pub fn render(g: &Game, ctx: &CanvasRenderingContext2d) {
         draw_map(&p, g);
         return;
     }
+    if g.state == State::Almanac {
+        draw_almanac(&p, g);
+        return;
+    }
     if g.state == State::Survival {
         draw_survival(&p, g);
         return;
@@ -2152,8 +2156,14 @@ fn draw_menu(p: &P, g: &Game) {
     p.rr(mr.0, mr.1, mr.2, mr.3, 12.0, if mh { "#7a5ea8" } else { "#644c8c" });
     p.rr_s(mr.0, mr.1, mr.2, mr.3, 12.0, 2.0, if mh { "#e6dcff" } else { "#c3b4e6" });
     p.text("迷 你 游 戏", mr.0 + mr.2 * 0.5, mr.1 + 31.0, 20.0, "#fbf6ff", "center", true);
-    p.text("冒险模式 → 五章五十关；迷你游戏 → 坚果保龄球 / 花瓶破碎器", W * 0.5, 640.0, 13.0, rgba(236, 248, 218, 0.9), "center", false);
-    p.text("Rust + WebAssembly ｜ 正版植物立绘与原声素材 ｜ Canvas 2D", W * 0.5, 706.0, 13.0, rgba(230, 245, 210, 0.75), "center", false);
+    let ar = BTN_ALMANAC;
+    let ah = rect_contains(ar, g.mouse.0, g.mouse.1);
+    p.rr(ar.0, ar.1 + 3.0, ar.2, ar.3, 12.0, rgba(0, 0, 0, 0.32));
+    p.rr(ar.0, ar.1, ar.2, ar.3, 12.0, if ah { "#2f6f8f" } else { "#27596f" });
+    p.rr_s(ar.0, ar.1, ar.2, ar.3, 12.0, 2.0, if ah { "#cfefff" } else { "#a8d2e6" });
+    p.text("图 鉴 · 49 植物 / 26 僵尸", ar.0 + ar.2 * 0.5, ar.1 + 31.0, 17.0, "#f2fcff", "center", true);
+    p.text("冒险 50 关｜生存 5 档 × 普通/困难｜迷你游戏｜图鉴", W * 0.5, 700.0, 12.0, rgba(236, 248, 218, 0.9), "center", false);
+    p.text("Rust + WebAssembly ｜ 正版植物立绘与原声素材 ｜ Canvas 2D", W * 0.5, 712.0, 11.0, rgba(230, 245, 210, 0.7), "center", false);
 }
 
 fn draw_menu_backdrop(p: &P, g: &Game) {
@@ -2408,6 +2418,99 @@ fn draw_vase(p: &P, v: &Vase, h: f32, time: f32) {
     draw_vase_body(p, cx, base + bob, 1.0);
 }
 
+
+
+fn draw_almanac(p: &P, g: &Game) {
+    draw_menu_backdrop(p, g);
+    p.rect(0.0, 0.0, W, H, rgba(8, 20, 8, 0.70));
+    p.text_out("图 鉴", W * 0.5, 84.0, 46.0, "#ffe14d", "#3c2404", "center", true);
+    draw_btn(p, MINI_BACK, g.mouse, |q| {
+        q.text("‹  返回", MINI_BACK.0 + 18.0, MINI_BACK.1 + 26.0, 16.0, "#f4ffe4", "left", true);
+    });
+    for (i, r) in [ALM_TAB_PLANT, ALM_TAB_ZOMBIE].iter().enumerate() {
+        let on = g.alm_tab == i;
+        let bg = if on { "#63a838" } else { "#243820" };
+        p.rr(r.0, r.1, r.2, r.3, 12.0, bg);
+        p.rr_s(r.0, r.1, r.2, r.3, 12.0, 2.0, if on { "#cdf39b" } else { "#4a6b3a" });
+        p.text(
+            if i == 0 { "植 物 图 鉴" } else { "僵 尸 图 鉴" },
+            r.0 + r.2 * 0.5,
+            r.1 + 29.0,
+            20.0,
+            if on { "#ffffff" } else { "#a9c98a" },
+            "center",
+            true,
+        );
+    }
+    let per = ALM_COLS * ALM_ROWS;
+    let pages = g.alm_pages();
+    let total = if g.alm_tab == 0 { PlantKind::ALL.len() } else { ZombieKind::ALL.len() };
+    p.text(
+        &format!("共 {} 种 · 第 {} / {} 页", total, g.alm_page + 1, pages),
+        W - 36.0,
+        154.0,
+        13.0,
+        rgba(226, 246, 205, 0.9),
+        "right",
+        false,
+    );
+    for i in 0..per {
+        let idx = g.alm_page * per + i;
+        if idx >= total {
+            break;
+        }
+        let r = alm_card_rect(i);
+        let hover = rect_contains(r, g.mouse.0, g.mouse.1);
+        p.rr(r.0, r.1 + 3.0, r.2, r.3, 12.0, rgba(0, 0, 0, 0.32));
+        p.rr(r.0, r.1, r.2, r.3, 12.0, if hover { "#f8e9bd" } else { "#eedcae" });
+        p.rr_s(r.0, r.1, r.2, r.3, 12.0, 2.5, if hover { "#fff6cf" } else { "#c9ae71" });
+        p.save();
+        p.c.begin_path();
+        p.c.rect((r.0 + 4.0) as f64, (r.1 + 4.0) as f64, (r.2 - 8.0) as f64, (r.3 - 26.0) as f64);
+        p.c.clip();
+        if g.alm_tab == 0 {
+            let k = PlantKind::ALL[idx];
+            if !draw_plant_icon(p, k, g.time + i as f32 * 0.4, r.0 + 10.0, r.1 + 8.0, r.2 - 20.0, r.3 - 34.0) {
+                p.save();
+                p.c.translate((r.0 + r.2 * 0.5) as f64, (r.1 + r.3 - 34.0) as f64);
+                draw_plant_anim(p, k, 0.0, 0.0, g.time + i as f32 * 0.4, 0.85, 0.85, 0.0);
+                p.restore();
+            }
+        } else {
+            let k = ZombieKind::ALL[idx];
+            p.text(k.name_cn(), r.0 + r.2 * 0.5, r.1 + 34.0, 15.0, "#4a2c08", "center", true);
+            p.text(
+                &format!("生命 {:.0}", k.hp()),
+                r.0 + r.2 * 0.5,
+                r.1 + 60.0,
+                12.0,
+                rgba(110, 76, 26, 0.95),
+                "center",
+                false,
+            );
+            let (a, b) = k.speed_range();
+            let sp = if b <= 0.1 {
+                "空投/不步行".to_string()
+            } else if (a - b).abs() < 0.5 {
+                format!("移速 {:.0} px/s", a)
+            } else {
+                format!("移速 {:.0}-{:.0} px/s", a, b)
+            };
+            p.text(&sp, r.0 + r.2 * 0.5, r.1 + 82.0, 12.0, rgba(110, 76, 26, 0.95), "center", false);
+        }
+        p.restore();
+        if g.alm_tab == 0 {
+            let k = PlantKind::ALL[idx];
+            p.text(k.name(), r.0 + r.2 * 0.5, r.1 + r.3 - 10.0, 13.0, "#4a2c08", "center", true);
+        }
+    }
+    let on_prev = g.alm_page > 0;
+    let on_next = g.alm_page + 1 < pages;
+    p.rr(ALM_PREV.0, ALM_PREV.1, ALM_PREV.2, ALM_PREV.3, 10.0, if on_prev { "#63a838" } else { "#2b3d22" });
+    p.text("‹ 上一页", ALM_PREV.0 + 60.0, ALM_PREV.1 + 26.0, 15.0, if on_prev { "#fff" } else { "#6f8a5f" }, "center", true);
+    p.rr(ALM_NEXT.0, ALM_NEXT.1, ALM_NEXT.2, ALM_NEXT.3, 10.0, if on_next { "#63a838" } else { "#2b3d22" });
+    p.text("下一页 ›", ALM_NEXT.0 + 60.0, ALM_NEXT.1 + 26.0, 15.0, if on_next { "#fff" } else { "#6f8a5f" }, "center", true);
+}
 
 fn draw_survival(p: &P, g: &Game) {
     draw_menu_backdrop(p, g);

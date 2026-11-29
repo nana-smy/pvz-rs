@@ -6,6 +6,7 @@ pub enum State {
     Menu,
     Map,
     Survival,
+    Almanac,
     Minigames,
     Choosing,
     Playing,
@@ -198,6 +199,8 @@ pub struct Game {
     pub last_planted: Option<PlantKind>,
     pub endless: bool,
     pub survival: Option<(usize, bool)>,
+    pub alm_tab: usize,
+    pub alm_page: usize,
     pub mini: Option<MiniKind>,
     pub bowls: Vec<Bowl>,
     pub vases: Vec<Vase>,
@@ -278,12 +281,24 @@ impl Game {
             last_planted: None,
             endless: false,
             survival: None,
+            alm_tab: 0,
+            alm_page: 0,
             mini: None,
             bowls: Vec::new(),
             vases: Vec::new(),
             bowl_stock: 4,
             bowl_cd: 0.0,
         }
+    }
+
+    pub fn alm_pages(&self) -> usize {
+        let n = if self.alm_tab == 0 {
+            crate::defs::PlantKind::ALL.len()
+        } else {
+            crate::defs::ZombieKind::ALL.len()
+        };
+        let per = crate::defs::ALM_COLS * crate::defs::ALM_ROWS;
+        (n + per - 1) / per
     }
 
     pub fn enter_survival_stage(&mut self, world: usize, hard: bool) {
@@ -1918,6 +1933,12 @@ impl Game {
                     self.sfx.click();
                     return;
                 }
+                if button != 2 && rect_contains(BTN_ALMANAC, x, y) {
+                    self.state = State::Almanac;
+                    self.alm_page = 0;
+                    self.sfx.click();
+                    return;
+                }
                 if button != 2 && rect_contains(BTN_MINIGAME, x, y) {
                     self.state = State::Minigames;
                     self.sfx.click();
@@ -1928,6 +1949,56 @@ impl Game {
                     self.state = State::Map;
                     self.sfx.click();
                     return;
+                }
+            }
+            State::Almanac => {
+                if button == 2 || rect_contains(MINI_BACK, x, y) {
+                    self.state = State::Menu;
+                    self.sfx.click();
+                    return;
+                }
+                if rect_contains(ALM_TAB_PLANT, x, y) {
+                    self.alm_tab = 0;
+                    self.alm_page = 0;
+                    self.sfx.click();
+                    return;
+                }
+                if rect_contains(ALM_TAB_ZOMBIE, x, y) {
+                    self.alm_tab = 1;
+                    self.alm_page = 0;
+                    self.sfx.click();
+                    return;
+                }
+                let pages = self.alm_pages();
+                if rect_contains(ALM_PREV, x, y) {
+                    self.alm_page = self.alm_page.saturating_sub(1);
+                    self.sfx.click();
+                    return;
+                }
+                if rect_contains(ALM_NEXT, x, y) {
+                    self.alm_page = (self.alm_page + 1).min(pages.saturating_sub(1));
+                    self.sfx.click();
+                    return;
+                }
+                let per = crate::defs::ALM_COLS * crate::defs::ALM_ROWS;
+                for i in 0..per {
+                    if rect_contains(alm_card_rect(i), x, y) {
+                        let idx = self.alm_page * per + i;
+                        let n = if self.alm_tab == 0 {
+                            crate::defs::PlantKind::ALL.len()
+                        } else {
+                            crate::defs::ZombieKind::ALL.len()
+                        };
+                        if idx < n {
+                            let name = if self.alm_tab == 0 {
+                                crate::defs::PlantKind::ALL[idx].name().to_string()
+                            } else {
+                                crate::defs::ZombieKind::ALL[idx].name_cn().to_string()
+                            };
+                            self.toast = Some((name, 1.2, true));
+                        }
+                        return;
+                    }
                 }
             }
             State::Survival => {

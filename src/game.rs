@@ -5,6 +5,7 @@ use crate::sfx::Sfx;
 pub enum State {
     Menu,
     Map,
+    Survival,
     Minigames,
     Choosing,
     Playing,
@@ -196,6 +197,7 @@ pub struct Game {
     pub cfg: LevelCfg,
     pub last_planted: Option<PlantKind>,
     pub endless: bool,
+    pub survival: Option<(usize, bool)>,
     pub mini: Option<MiniKind>,
     pub bowls: Vec<Bowl>,
     pub vases: Vec<Vase>,
@@ -275,12 +277,29 @@ impl Game {
             cfg: level_cfg(0),
             last_planted: None,
             endless: false,
+            survival: None,
             mini: None,
             bowls: Vec::new(),
             vases: Vec::new(),
             bowl_stock: 4,
             bowl_cd: 0.0,
         }
+    }
+
+    pub fn enter_survival_stage(&mut self, world: usize, hard: bool) {
+        self.endless = hard;
+        self.mini = None;
+        self.survival = Some((world, hard));
+        self.level = ((world + 1) * crate::defs::LEVELS_PER_WORLD).min(crate::defs::LEVEL_COUNT) - 1;
+        self.cfg = crate::defs::surv_cfg(world, hard);
+        self.state = State::Choosing;
+        self.seeds.clear();
+        self.selected = None;
+        self.shovel = false;
+        self.banner = None;
+        self.toast = None;
+        self.sfx.click();
+        self.sfx.music(true);
     }
 
     pub fn enter_survival(&mut self) {
@@ -304,6 +323,7 @@ impl Game {
 
     pub fn enter_mini(&mut self, k: MiniKind) {
         self.endless = false;
+        self.survival = None;
         self.mini = Some(k);
         self.level = 0;
         self.cfg = mini_cfg(k);
@@ -315,6 +335,7 @@ impl Game {
 
     pub fn enter_choose(&mut self, level: usize) {
         self.endless = false;
+        self.survival = None;
         self.level = level;
         self.cfg = level_cfg(level);
         self.state = State::Choosing;
@@ -1893,7 +1914,8 @@ impl Game {
         match self.state {
             State::Menu => {
                 if button != 2 && rect_contains(BTN_SURVIVAL, x, y) {
-                    self.enter_survival();
+                    self.state = State::Survival;
+                    self.sfx.click();
                     return;
                 }
                 if button != 2 && rect_contains(BTN_MINIGAME, x, y) {
@@ -1906,6 +1928,19 @@ impl Game {
                     self.state = State::Map;
                     self.sfx.click();
                     return;
+                }
+            }
+            State::Survival => {
+                if button == 2 || rect_contains(MINI_BACK, x, y) {
+                    self.state = State::Menu;
+                    self.sfx.click();
+                    return;
+                }
+                for i in 0..10 {
+                    if rect_contains(surv_card_rect(i), x, y) {
+                        self.enter_survival_stage(i % 5, i / 5 == 1);
+                        return;
+                    }
                 }
             }
             State::Minigames => {
@@ -1944,7 +1979,13 @@ impl Game {
             }
             State::Choosing => {
                 if button == 2 || rect_contains((12.0, 12.0, 92.0, 40.0), x, y) {
-                    self.state = if self.endless { State::Menu } else { State::Map };
+                    if self.survival.is_some() {
+                        self.state = State::Survival;
+                    } else if self.endless {
+                        self.state = State::Menu;
+                    } else {
+                        self.state = State::Map;
+                    }
                     self.endless = false;
                     self.sfx.click();
                     return;
@@ -2118,6 +2159,10 @@ impl Game {
                     return;
                 }
                 if rect_contains(AGAIN_BTN, x, y) {
+                    if let Some((w, hard)) = self.survival {
+                        self.enter_survival_stage(w, hard);
+                        return;
+                    }
                     let next = if self.state == State::Won {
                         (self.level + 1).min(LEVEL_COUNT - 1)
                     } else {

@@ -198,6 +198,10 @@ pub fn render(g: &Game, ctx: &CanvasRenderingContext2d) {
         draw_map(&p, g);
         return;
     }
+    if g.state == State::Survival {
+        draw_survival(&p, g);
+        return;
+    }
     if g.state == State::Minigames {
         draw_minigames(&p, g);
         return;
@@ -1743,6 +1747,8 @@ fn draw_hud(p: &P, g: &Game) {
         mini_cfg_label(m)
     } else if g.wave == 0 {
         "僵尸即将到来".to_string()
+    } else if g.endless {
+        format!("第 {} 波 · 无尽", g.wave)
     } else {
         format!("第 {} / {} 波", g.wave, g.cfg.waves)
     };
@@ -2287,7 +2293,13 @@ fn draw_end(p: &P, g: &Game, win: bool) {
         "僵尸吃掉了你的脑子…"
     };
     let sub = if win {
-        if g.level + 1 < LEVEL_COUNT {
+        if let Some((w, hard)) = g.survival {
+            if hard {
+                "生存困难：这一档已守住，继续加波次"
+            } else {
+                "生存普通：20 波守住，试试困难版"
+            }
+        } else if g.level + 1 < LEVEL_COUNT {
             "本关守住，下一关的僵尸更强"
         } else {
             "三个关卡全部守住，前院安全了"
@@ -2394,6 +2406,48 @@ fn draw_vase(p: &P, v: &Vase, h: f32, time: f32) {
         return;
     }
     draw_vase_body(p, cx, base + bob, 1.0);
+}
+
+
+fn draw_survival(p: &P, g: &Game) {
+    draw_menu_backdrop(p, g);
+    p.rect(0.0, 0.0, W, H, rgba(8, 20, 8, 0.66));
+    p.text_out("生 存 模 式", W * 0.5, 116.0, 50.0, "#ffe14d", "#3c2404", "center", true);
+    p.text(
+        "SURVIVAL · 上排普通 20 波，下排困难无限波次",
+        W * 0.5,
+        156.0,
+        14.0,
+        rgba(226, 246, 205, 0.85),
+        "center",
+        false,
+    );
+    draw_btn(p, MINI_BACK, g.mouse, |q| {
+        q.text("‹  返回", MINI_BACK.0 + 18.0, MINI_BACK.1 + 26.0, 16.0, "#f4ffe4", "left", true);
+    });
+    for i in 0..10 {
+        let r = surv_card_rect(i);
+        let hover = rect_contains(r, g.mouse.0, g.mouse.1);
+        let hard = i / 5 == 1;
+        p.rr(r.0, r.1 + 4.0, r.2, r.3, 16.0, rgba(0, 0, 0, 0.35));
+        p.rr(r.0, r.1, r.2, r.3, 16.0, if hover { "#f8e9bd" } else { "#eedcae" });
+        p.rr_s(r.0, r.1, r.2, r.3, 16.0, 3.0, if hover { "#fff6cf" } else { "#c9ae71" });
+        let badge = if hard { "困难" } else { "普通" };
+        let bc = if hard { "#c2410c" } else { "#3f7d20" };
+        p.rr(r.0 + 14.0, r.1 + 14.0, 58.0, 26.0, 9.0, bc);
+        p.text(badge, r.0 + 43.0, r.1 + 33.0, 14.0, "#fff8e7", "center", true);
+        p.text(SURV_NAMES[i % 5], r.0 + 14.0, r.1 + 70.0, 26.0, "#4a2c08", "left", true);
+        p.text(SURV_SUBS[i % 5], r.0 + 14.0, r.1 + 96.0, 12.0, rgba(120, 84, 30, 0.9), "left", false);
+        p.text(
+            if hard { "无限波 · 50 阳光起手" } else { "20 波 · 100 阳光起手" },
+            r.0 + 14.0,
+            r.1 + 128.0,
+            13.0,
+            "#5c3d12",
+            "left",
+            false,
+        );
+    }
 }
 
 fn draw_minigames(p: &P, g: &Game) {

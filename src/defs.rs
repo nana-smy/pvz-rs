@@ -879,6 +879,54 @@ pub fn level_cfg(i: usize) -> LevelCfg {
     }
 }
 
+// ---------------- 生存模式分档 ----------------
+
+pub const SURV_NAMES: [&str; 5] = ["白天 · 前院", "黑夜", "泳池", "浓雾", "屋顶"];
+pub const SURV_SUBS: [&str; 5] = [
+    "基础草坪，阳光充足",
+    "夜行僵尸，日照变慢",
+    "睡莲打底，泳圈下水",
+    "浓雾遮住半块草坪",
+    "屋顶斜坡，花盆打底",
+];
+
+static SURV_GAPS_HARD: [f32; 30] = [
+    14.0, 13.0, 13.0, 12.0, 12.0, 12.0, 11.0, 11.0, 11.0, 10.0,
+    10.0, 10.0, 10.0, 9.5, 9.5, 9.5, 9.0, 9.0, 9.0, 9.0,
+    8.5, 8.5, 8.5, 8.5, 8.0, 8.0, 8.0, 7.5, 7.5, 7.0,
+];
+
+pub fn surv_cfg(world: usize, hard: bool) -> LevelCfg {
+    let w = world.min(WORLD_COUNT - 1);
+    let lv = ((w + 1) * LEVELS_PER_WORLD).min(LEVEL_COUNT) - 1;
+    let base = level_cfg(lv);
+    LevelCfg {
+        name: SURV_NAMES[w],
+        subtitle: SURV_SUBS[w],
+        sun: if hard { 50 } else { 100 },
+        waves: if hard { 999 } else { 20 },
+        first_wave: if hard { 12.0 } else { 16.0 },
+        flag_wave: 10,
+        gaps: if hard { &SURV_GAPS_HARD } else { &GAPS_50 },
+        tint: base.tint,
+        pool: base.pool,
+        plants: base.plants,
+        terrain: base.terrain,
+        slots: WORLD_SLOTS[w],
+        seed_hint: if hard {
+            "生存 · 困难：无限波次，每 10 波一次大旗"
+        } else {
+            "生存 · 普通：守住 20 波即可通关"
+        },
+    }
+}
+
+pub fn surv_card_rect(i: usize) -> (f32, f32, f32, f32) {
+    let col = i % 5;
+    let row = i / 5;
+    (58.0 + col as f32 * 236.0, 236.0 + row as f32 * 176.0, 216.0, 156.0)
+}
+
 pub fn level_rect(i: usize) -> (f32, f32, f32, f32) {
     let row = i / 5;
     let raw = i % 5;

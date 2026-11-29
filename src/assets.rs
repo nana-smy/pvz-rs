@@ -759,7 +759,7 @@ pub fn zombie(kind: u8, frame: u8) -> Option<HtmlImageElement> {
     if cached.is_some() {
         return cached;
     }
-    let got = live(Z_KEYS[idx]);
+    let got = live(&format!("z_{}", Z_KEYS[idx]));
     if let Some(img) = &got {
         ZOMBIES.with(|m| {
             if let Some(slot) = m.borrow_mut().get_mut(idx) {

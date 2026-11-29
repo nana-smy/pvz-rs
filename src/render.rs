@@ -1221,6 +1221,45 @@ fn draw_zombie(p: &P, z: &Zombie, time: f32, h: f32) {
         ZombieKind::Bobsled | ZombieKind::DolphinRider => 250.0,
         _ => 236.0,
     };
+    // 原版逐帧整身图优先：脚底与身体在同一帧，贴合地面。
+    let frame = (((time * 12.0 + z.x * 0.045 + z.row as f32 * 1.3) as i32).rem_euclid(16)) as u8;
+    if let Some(img) = assets::zombie(z.kind as u8, frame) {
+        p.save();
+        p.c.translate(z.x as f64, gy as f64);
+        if z.dying {
+            let k = (z.death_t / 0.8).min(1.0);
+            p.c.rotate((-1.25 * k) as f64);
+            p.alpha(1.0 - k * 0.85);
+        }
+        let walk = (time * 5.6 + z.row as f32 * 1.7 + z.x * 0.02).sin();
+        let bob = walk * 1.4;
+        let lean = if z.eating { -0.05 } else { 0.0 };
+        p.c.rotate(lean as f64);
+        let scale = target_h / img.height().max(1) as f32;
+        let w = img.width() as f32 * scale;
+        let h = target_h;
+        let _ = p.c.draw_image_with_html_image_element_and_dw_and_dh(
+            &img,
+            (-w * 0.5) as f64,
+            (-h + bob) as f64,
+            w as f64,
+            h as f64,
+        );
+        if z.slow > 0.0 {
+            p.rect(-w * 0.30, -h + 14.0, w * 0.60, h - 26.0, rgba(140, 220, 250, 0.10));
+        }
+        if z.flash > 0.0 {
+            p.save();
+            p.alpha((z.flash * 0.38).min(0.38));
+            p.rect(-w * 0.42, -h + 8.0, w * 0.84, h - 12.0, "#ffffff");
+            p.restore();
+            p.alpha(if z.dying { (1.0 - (z.death_t / 0.8).min(1.0) * 0.85).max(0.0) } else { 1.0 });
+        }
+        p.restore();
+        p.alpha(1.0);
+        return;
+    }
+
     // 原版 reanim 图集优先：走路 / 啃食 / 倒地分别对应原版 clip。
     if let Some(ch) = crate::reanim::by_name(reanim_zombie_name(z.kind)) {
         let clip = if z.dying && ch.has(&ch.die) {
@@ -1252,7 +1291,9 @@ fn draw_zombie(p: &P, z: &Zombie, time: f32, h: f32) {
                 }
                 let lean = if z.eating { -0.06 } else { 0.0 };
                 p.c.rotate(lean as f64);
-                draw_cell(p.c, &img, &clip, frame, -ch.ax * scale, -ch.ay * scale, dw, dh);
+                // 僵尸图集的 (ax, ay) 来自原版 reanim 坐标、与烘焙单元格不一致，
+                // 直接按 ay 会把脚画到地面以下（看起来头身断开）。统一按单元格底边贴地。
+                draw_cell(p.c, &img, &clip, frame, -ch.w * 0.5 * scale, -(dh - ch.ay * scale), dw, dh);
                 if z.slow > 0.0 {
                     p.rect(-dw * 0.42, -dh * 0.95, dw * 0.84, dh * 0.9, rgba(120, 210, 245, 0.20));
                 }
@@ -1268,43 +1309,6 @@ fn draw_zombie(p: &P, z: &Zombie, time: f32, h: f32) {
                 return;
             }
         }
-    }
-    let frame = (((time * 12.0 + z.x * 0.045 + z.row as f32 * 1.3) as i32).rem_euclid(16)) as u8;
-    if let Some(img) = assets::zombie(z.kind as u8, frame) {
-        p.save();
-        p.c.translate(z.x as f64, gy as f64);
-        if z.dying {
-            let k = (z.death_t / 0.8).min(1.0);
-            p.c.rotate((-1.25 * k) as f64);
-            p.alpha(1.0 - k * 0.85);
-        }
-        let walk = (time * 5.6 + z.row as f32 * 1.7 + z.x * 0.02).sin();
-        let bob = walk * 1.4;
-        let lean = if z.eating { -0.05 } else { 0.0 };
-        p.c.rotate(lean as f64);
-        let scale = target_h / img.height().max(1) as f32;
-        let w = img.width() as f32 * scale;
-        let h = target_h;
-        let _ = p.c.draw_image_with_html_image_element_and_dw_and_dh(
-            &img,
-            (-w * 0.5) as f64,
-            (-h + bob) as f64,
-            w as f64,
-            h as f64,
-        );
-        if z.slow > 0.0 {
-            p.rect(-w * 0.42, -h + 8.0, w * 0.84, h - 12.0, rgba(120, 210, 245, 0.22));
-        }
-        if z.flash > 0.0 {
-            p.save();
-            p.alpha((z.flash * 0.38).min(0.38));
-            p.rect(-w * 0.42, -h + 8.0, w * 0.84, h - 12.0, "#ffffff");
-            p.restore();
-            p.alpha(if z.dying { (1.0 - (z.death_t / 0.8).min(1.0) * 0.85).max(0.0) } else { 1.0 });
-        }
-        p.restore();
-        p.alpha(1.0);
-        return;
     }
 
     p.save();
@@ -2513,30 +2517,32 @@ fn draw_almanac(p: &P, g: &Game) {
             }
         } else {
             let k = ZombieKind::ALL[idx];
-            p.text(k.name_cn(), r.0 + r.2 * 0.5, r.1 + 34.0, 15.0, "#4a2c08", "center", true);
-            p.text(
-                &format!("生命 {:.0}", k.hp()),
-                r.0 + r.2 * 0.5,
-                r.1 + 60.0,
-                12.0,
-                rgba(110, 76, 26, 0.95),
-                "center",
-                false,
-            );
-            let (a, b) = k.speed_range();
-            let sp = if b <= 0.1 {
-                "空投/不步行".to_string()
-            } else if (a - b).abs() < 0.5 {
-                format!("移速 {:.0} px/s", a)
-            } else {
-                format!("移速 {:.0}-{:.0} px/s", a, b)
-            };
-            p.text(&sp, r.0 + r.2 * 0.5, r.1 + 82.0, 12.0, rgba(110, 76, 26, 0.95), "center", false);
+            if let Some(img) = crate::assets::zombie(k as u8, 0) {
+                let iw = img.width() as f32;
+                let ih = img.height() as f32;
+                if iw > 1.0 && ih > 1.0 {
+                    let box_h = r.3 - 34.0;
+                    let box_w = r.2 - 14.0;
+                    let sc = (box_h / ih).min(box_w / iw);
+                    let w = iw * sc;
+                    let h = ih * sc;
+                    let _ = p.c.draw_image_with_html_image_element_and_dw_and_dh(
+                        &img,
+                        (r.0 + r.2 * 0.5 - w * 0.5) as f64,
+                        (r.1 + r.3 - 30.0 - h) as f64,
+                        w as f64,
+                        h as f64,
+                    );
+                }
+            }
         }
         p.restore();
         if g.alm_tab == 0 {
             let k = PlantKind::ALL[idx];
             p.text(k.name(), r.0 + r.2 * 0.5, r.1 + r.3 - 10.0, 13.0, "#4a2c08", "center", true);
+        } else {
+            let k = ZombieKind::ALL[idx];
+            p.text(k.name_cn(), r.0 + r.2 * 0.5, r.1 + r.3 - 10.0, 13.0, "#4a2c08", "center", true);
         }
     }
     let on_prev = g.alm_page > 0;
